@@ -2,7 +2,6 @@
 import numpy as np
 import torch
 from pymatching import Matching
-from beliefmatching import BeliefMatching
 from .utils import torch_rep_cir_log_coset_p, construct_kac_ward_solution, update_dem
 from .model import TensorNetwork
 
@@ -45,6 +44,14 @@ def _predictions_as_decode_batch(pred):
     if p.ndim == 1:
         return p[:, np.newaxis]
     return p
+
+
+def _weights_to_error_rates(weights):
+    if isinstance(weights, torch.Tensor):
+        weights = weights.detach().cpu().numpy()
+    elif isinstance(weights, list):
+        weights = np.array(weights)
+    return 1 / (1 + np.exp(weights))
 
 
 class Planar:
@@ -177,16 +184,15 @@ class MWPM_dem:
             new_dem = update_dem(dem=self.dem, ers=error_rates)
 
         elif weights is not None and error_rates is None:
-            if isinstance(weights, torch.Tensor):
-                error_rates = torch.sigmoid(-weights.detach()).cpu().numpy()
+            error_rates = _weights_to_error_rates(weights)
             new_dem = update_dem(dem=self.dem, ers=error_rates)
 
         else:
             new_dem = self.dem
-        
+
         # Use enable_correlations if specified, otherwise use instance default
         use_correlations = enable_correlations if enable_correlations is not None else self.enable_correlations
-        
+
         matcher = Matching.from_detector_error_model(new_dem, enable_correlations=use_correlations)
 
         logical_flip = _predictions_as_decode_batch(
@@ -315,10 +321,15 @@ class MWPM_graph:
 
 class BeliefMatching_dem:
     def __init__(self, dem, max_iter=10):
+        try:
+            from beliefmatching import BeliefMatching
+        except ImportError as exc:
+            raise ImportError("BeliefMatching_dem requires the optional 'beliefmatching' package.")
+        self._belief_matching_cls = BeliefMatching
 
         self.dem = dem
         self.max_iter = max_iter
-        self.decoder = BeliefMatching(dem, max_bp_iters=max_iter)
+        self.decoder = self._belief_matching_cls(dem, max_bp_iters=max_iter)
 
         
     def decode(self, syndrome, error_rates=None, weights=None):
@@ -329,13 +340,11 @@ class BeliefMatching_dem:
                 error_rates = error_rates.detach().cpu().numpy()
             dem = update_dem(dem=self.dem, ers=error_rates)
         elif weights is not None and error_rates is None:
-            if isinstance(weights, torch.Tensor):
-             
-                error_rates = torch.sigmoid(-weights.detach()).cpu().numpy()
+            error_rates = _weights_to_error_rates(weights)
             dem = update_dem(dem=self.dem, ers=error_rates)
         else:
             dem = self.dem
-        self.decoder = BeliefMatching(dem, max_bp_iters=self.max_iter)
+        self.decoder = self._belief_matching_cls(dem, max_bp_iters=self.max_iter)
 
         logical_flips = self.decoder.decode_batch(syndrome)
 

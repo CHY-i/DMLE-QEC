@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -277,7 +279,13 @@ class TensorNetwork(nn.Module):
         return tensor_list
     
     # [修改] 接口参数改为 priors
-    def decoding_forward(self, syndromes, priors=None):
+    def decoding_forward(self, syndromes, priors=None, probs=None):
+        # ``probs`` is the keyword used by the patchwise scripts; like ``priors`` it holds
+        # error probabilities (not logits).
+        if probs is not None:
+            if priors is not None:
+                raise ValueError("pass either priors or probs, not both")
+            priors = probs
         path = self.path
         tree = self.tree
         is_batched = syndromes.ndim == 2
@@ -313,7 +321,7 @@ class TensorNetwork(nn.Module):
         return (1-p0_minus_p1.sign())/2
 
     # [修改] 接口参数从 priors_logits 改为 priors
-    def forward(self, syndromes, priors=None):
+    def forward(self, syndromes, priors=None, priors_logits=None):
         path = self.path
         tree = self.tree
         is_batched = syndromes.ndim == 2
@@ -324,7 +332,14 @@ class TensorNetwork(nn.Module):
         syndrome_vectors = list(syndrome_onehot.unbind(dim=1))
         
         # [修改] 使用 _resolve_priors 统一解析概率
-        probs = self._resolve_priors(priors)
+        if priors_logits is not None:
+            # Logits supplied by the caller: GroupTN passes the slice of the shared
+            # parameter vector that belongs to one patch.
+            if priors is not None:
+                raise ValueError("pass either priors (probabilities) or priors_logits, not both")
+            probs = torch.sigmoid(priors_logits)
+        else:
+            probs = self._resolve_priors(priors)
         
         scaled_prob_tensors = []
         log_scale_factor = 0.0 
@@ -528,53 +543,260 @@ class TensorNetwork(nn.Module):
             print(f"Tree successfully loaded from: {filename}")
             self.tree = tree
         except Exception as e:
-            print(f"Error loading path: {e}")
+            print(f"Error loading tree: {e}")
             self.tree = None
 
             
     
 class GroupTN(nn.Module):
-    def __init__(self, d, r, sub_pcms, sub_dets, sub_errors, init_priors, dev='cpu', dtype=torch.float32):
+    def __init__(self, d, r, sub_pcms, sub_dets, sub_errors, init_priors,
+                 dev='cpu', devices=None, dtype=torch.float32, use_tree=True, path_dir=None,
+                 parallel_subs=True, manual_sync_grads=False, sub_full_masks=None,
+                 stop_grad_partial=False, partial_only_grad=True):
         super().__init__()
         self.d, self.r = d, r
         self.sub_pcms = sub_pcms
         self.n_sub = len(sub_pcms)
         self.sub_dets = sub_dets
         self.sub_errors = sub_errors
-        self.dev=dev
-        self.dtype=dtype
+        self.stop_grad_partial = bool(stop_grad_partial)
+        self.partial_only_grad = bool(partial_only_grad)
+        self.sub_full_masks = self._normalize_sub_full_masks(sub_full_masks)
+        self.sub_grad_masks = self._build_sub_grad_masks()
+        if devices is None:
+            devices = [dev]
+        self.devices = [str(device) for device in devices]
+        if len(self.devices) == 0:
+            raise ValueError("GroupTN requires at least one device.")
+        self.primary_dev = self.devices[0]
+        self.dev = self.primary_dev
+        self.dtype = dtype
+        self.use_tree = use_tree
+        self.parallel_subs = parallel_subs and len(self.devices) > 1
+        self.manual_sync_grads = manual_sync_grads and len(self.devices) > 1
 
-        self.priors_logits = nn.Parameter(torch.logit(init_priors))
+        # Default path directory for Julia contraction trees
+        if path_dir is None:
+            self.path_dir = f'path/d{self.d}r{self.r}'
+        else:
+            self.path_dir = path_dir
 
+        self.priors_logits = nn.Parameter(torch.logit(init_priors).to(self.primary_dev).to(self.dtype))
+
+        self.use_tree = use_tree
+        self._cached_priors_by_device = {}
+        self._cached_priors_version = None
         self.construct_tns()
-    
+
+    def _normalize_sub_full_masks(self, sub_full_masks):
+        if sub_full_masks is None:
+            return None
+        if len(sub_full_masks) != self.n_sub:
+            raise ValueError(
+                f"sub_full_masks length {len(sub_full_masks)} does not match "
+                f"number of sub-PCMs {self.n_sub}."
+            )
+
+        masks = []
+        for i, (mask, errors) in enumerate(zip(sub_full_masks, self.sub_errors)):
+            mask = np.asarray(mask, dtype=bool)
+            if mask.shape[0] != len(errors):
+                raise ValueError(
+                    f"sub_full_masks[{i}] length {mask.shape[0]} does not match "
+                    f"sub_errors[{i}] length {len(errors)}."
+                )
+            masks.append(mask)
+        return masks
+
+    def _build_sub_grad_masks(self):
+        if not self.stop_grad_partial or self.sub_full_masks is None:
+            return None
+
+        full_covered_errors = set()
+        all_touched_errors = set()
+        for errors, full_mask in zip(self.sub_errors, self.sub_full_masks):
+            errors = np.asarray(errors, dtype=int)
+            all_touched_errors.update(errors.tolist())
+            full_covered_errors.update(errors[full_mask].tolist())
+
+        grad_masks = []
+        stopped_partial_occurrences = 0
+        partial_only_occurrences = 0
+        for errors, full_mask in zip(self.sub_errors, self.sub_full_masks):
+            errors = np.asarray(errors, dtype=int)
+            grad_mask = np.array(full_mask, dtype=bool, copy=True)
+            if self.partial_only_grad:
+                partial_only = np.array(
+                    [error not in full_covered_errors for error in errors],
+                    dtype=bool,
+                )
+                partial_only_occurrences += int(np.count_nonzero(partial_only & ~full_mask))
+                grad_mask |= partial_only
+            stopped_partial_occurrences += int(np.count_nonzero(~grad_mask))
+            grad_masks.append(torch.as_tensor(grad_mask, dtype=torch.bool))
+
+        self.partial_gradient_stats = {
+            "stop_grad_partial": True,
+            "partial_only_grad": self.partial_only_grad,
+            "touched_errors": len(all_touched_errors),
+            "full_covered_errors": len(full_covered_errors),
+            "partial_only_errors": len(all_touched_errors - full_covered_errors),
+            "stopped_partial_occurrences": stopped_partial_occurrences,
+            "partial_only_occurrences_with_grad": partial_only_occurrences,
+        }
+        return grad_masks
+
+    def _refresh_priors_cache(self):
+        version = self.priors_logits._version
+        if self._cached_priors_version == version and self._cached_priors_by_device:
+            return self._cached_priors_by_device
+
+        priors_by_device = {}
+        unique_devices = sorted(set(self.tn_devices))
+        for dev in unique_devices:
+            if dev == self.primary_dev:
+                priors_by_device[dev] = self.priors_logits
+            else:
+                priors_by_device[dev] = self.priors_logits.to(dev, non_blocking=True)
+        self._cached_priors_by_device = priors_by_device
+        self._cached_priors_version = version
+        return priors_by_device
+
+    def _forward_single_sub(self, i, syndromes_by_device, priors_by_device):
+        tn_dev = self.tn_devices[i]
+        device_syndromes = syndromes_by_device[tn_dev]
+        sub_syndromes = device_syndromes[:, self.sub_dets[i]]
+        sub_priors_logits = priors_by_device[tn_dev][self.sub_errors[i]]
+        if self.sub_grad_masks is not None:
+            grad_mask = self.sub_grad_masks[i].to(tn_dev, non_blocking=True)
+            sub_priors_logits = torch.where(
+                grad_mask,
+                sub_priors_logits,
+                sub_priors_logits.detach(),
+            )
+        return self.tns[i].forward(
+            sub_syndromes,
+            priors_logits=sub_priors_logits
+        )
+
     def construct_tns(self):
         self.tns = nn.ModuleList()
+        self.tn_devices = []
 
         for i in range(self.n_sub):
             pcmi = self.sub_pcms[i]
             for j in range(i):
-                if pcmi.shape == self.sub_pcms[j].shape:
-                    if (pcmi - self.sub_pcms[j]).all()==0:
-                        self.tns.append(self.tns[j])
-                        break
+                if np.array_equal(pcmi, self.sub_pcms[j]):
+                    self.tns.append(self.tns[j])
+                    self.tn_devices.append(self.tn_devices[j])
+                    break
             else:
-                tn = TensorNetwork(pcm=pcmi, dev=self.dev, dtype=self.dtype)
-                tn.load_path(filename=f'path/d{self.d}r{self.r}/subsample_path_{i}.pkl')
+                tn_dev = self.devices[i % len(self.devices)]
+                # The per-patch network never uses its own priors (the shared vector is
+                # passed to forward). They are drawn here on the CPU so that the random
+                # stream matches the PatchDMLE branch and seeded runs reproduce.
+                tn = TensorNetwork(pcm=pcmi, priors_logits=torch.randn(pcmi.shape[1]),
+                                   dev=tn_dev, dtype=self.dtype)
+                if not self.use_tree:
+                    raise ValueError("GroupTN requires Julia JSON contraction trees; use_tree=False is unsupported.")
+                tree_file = f'{self.path_dir}/subsample_tree_{i}.json'
+                tn.load_tree(tree_file)
                 self.tns.append(tn)
-                
-    def forward(self, syndromes):
-        
-        # loss  = 
-                # + self.tns[1].forward(syndromes[:, self.sub_dets[1]])
-        loss = torch.cat([self.tns[i].forward(
-            syndromes[:, self.sub_dets[i]], 
-            priors_logits=self.priors_logits[self.sub_errors[i]]
-            ).unsqueeze(0)
+                self.tn_devices.append(tn_dev)
+
+    def _prepare_syndromes_by_device(self, syndromes):
+        unique_devices = sorted(set(self.tn_devices))
+        syndromes_by_device = {}
+        for dev in unique_devices:
+            if str(syndromes.device) == dev:
+                syndromes_by_device[dev] = syndromes
+            else:
+                syndromes_by_device[dev] = syndromes.to(dev, non_blocking=True)
+        return syndromes_by_device
+
+    def _parallel_map_sub_losses(self, syndromes_by_device, priors_by_device):
+        if self.parallel_subs:
+            with ThreadPoolExecutor(max_workers=self.n_sub) as executor:
+                futures = [
+                    executor.submit(self._forward_single_sub, i, syndromes_by_device, priors_by_device)
+                    for i in range(self.n_sub)
+                ]
+                return [future.result() for future in futures]
+        return [
+            self._forward_single_sub(i, syndromes_by_device, priors_by_device)
             for i in range(self.n_sub)
-            ]).mean()
-        
+        ]
+
+    def forward(self, syndromes):
+        syndromes_by_device = self._prepare_syndromes_by_device(syndromes)
+        priors_by_device = self._refresh_priors_cache()
+        raw_losses = self._parallel_map_sub_losses(syndromes_by_device, priors_by_device)
+
+        loss_terms = []
+        for loss_i in raw_losses:
+            if str(loss_i.device) != self.primary_dev:
+                loss_i = loss_i.to(self.primary_dev)
+            loss_terms.append(loss_i)
+        loss = torch.stack(loss_terms).mean()
+
         return loss
+
+    def manual_sync_loss_and_grad(self, syndromes, loss_scale=1.0):
+        if not self.manual_sync_grads:
+            loss = self.forward(syndromes) * loss_scale
+            loss.backward()
+            return loss.detach()
+
+        syndromes_by_device = self._prepare_syndromes_by_device(syndromes)
+        unique_devices = sorted(set(self.tn_devices))
+        priors_by_device = {}
+        for dev in unique_devices:
+            priors_by_device[dev] = (
+                self.priors_logits.detach().to(dev, non_blocking=True).requires_grad_(True)
+            )
+
+        raw_losses = self._parallel_map_sub_losses(syndromes_by_device, priors_by_device)
+        per_device_losses = {dev: [] for dev in unique_devices}
+        total_loss_value = 0.0
+        for i, loss_i in enumerate(raw_losses):
+            per_device_losses[self.tn_devices[i]].append(loss_i / self.n_sub)
+            total_loss_value += loss_i.detach().to(self.primary_dev).item() / self.n_sub
+
+        total_grad = torch.zeros_like(self.priors_logits, device=self.primary_dev)
+        for dev, loss_terms in per_device_losses.items():
+            if not loss_terms:
+                continue
+            local_loss = torch.stack(loss_terms).sum() * loss_scale
+            local_loss.backward()
+            local_grad = priors_by_device[dev].grad
+            if local_grad is not None:
+                total_grad.add_(local_grad.to(self.primary_dev, non_blocking=True))
+
+        if self.priors_logits.grad is None:
+            self.priors_logits.grad = total_grad
+        else:
+            self.priors_logits.grad.copy_(total_grad)
+
+        return torch.tensor(total_loss_value * loss_scale, device=self.primary_dev, dtype=self.dtype)
+
+    def sequential_sub_loss_and_grad(self, syndromes, loss_scale=1.0):
+        """Backward each sub-TN loss immediately while preserving the mean-loss objective.
+
+        This is useful on a single large GPU: it avoids keeping all sub-TN
+        autograd graphs alive at the same time. The optimizer step should still
+        be called once after all sub losses have accumulated.
+        """
+        syndromes_by_device = self._prepare_syndromes_by_device(syndromes)
+        priors_by_device = self._refresh_priors_cache()
+        total_loss_value = 0.0
+
+        for i in range(self.n_sub):
+            loss_i = self._forward_single_sub(i, syndromes_by_device, priors_by_device)
+            scaled_loss = loss_i * (loss_scale / self.n_sub)
+            scaled_loss.backward()
+            total_loss_value += scaled_loss.detach().to(self.primary_dev).item()
+
+        return torch.tensor(total_loss_value, device=self.primary_dev, dtype=self.dtype)
 
 
 
