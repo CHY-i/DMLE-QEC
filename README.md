@@ -1,6 +1,8 @@
 # Overview
 
-This repository provides a framework for Differentiable Maximum Likelihood Estimation (MLE) of noise parameters in Quantum Error Correction (QEC).
+This repository implements differentiable maximum likelihood estimation (dMLE) of noise parameters from quantum error correction syndromes.
+
+For the Willow distance-7 experiment in Fig. 3(c), the [reproduction guide](experiments/willow_d7/README.md) lists the experimental data, the X- and Z-basis fitting commands, and the trained detector error models.
 
 # Quick Start: PlanarNet Optimization
 
@@ -246,7 +248,7 @@ For the experimental Willow DEMs in Fig. 3(c), start with [the full-round fit be
 
 - `src/`: tensor-network likelihoods (`TensorNetwork`, and `GroupTN` for the patchwise objective), DEM utilities, and decoders.
 - `script/train_d7_*.py`, `script/train_d3_google_dmle.py`, `script/generate_d7_subsample_trees.py`, `script/prepare_google_broadcast_source_round.py`: DEM alignment, temporal processing, and contraction-tree entry points.
-- `nn_training/`: Transformer decoder training and the DEMs it samples from (see `nn_training/README.md`).
+- [Willow distance-7 experiment](experiments/willow_d7/README.md) with the fitted [X-basis DEM](experiments/willow_d7/X.dem) and [Z-basis DEM](experiments/willow_d7/Z.dem).
 - `path/d7*/`: contraction trees for the five distance-5 patches (see `path/README.md`).
 - `tn_eqns/`: tensor equations corresponding to those contraction trees.
 - `tools/`: patch-coverage and checkpoint analysis.
@@ -261,13 +263,13 @@ CUDA 13.0. On a compatible Linux GPU machine, install PyTorch from its CUDA
 wheel index and then install the remaining dependencies:
 
 ```bash
-python -m pip install torch==2.9.1+cu130 torchvision==0.24.1+cu130 \
+python -m pip install torch==2.9.1+cu130 \
   --index-url https://download.pytorch.org/whl/cu130
 python -m pip install -r requirements.txt
 ```
 
 Use the corresponding official PyTorch wheel index if the target machine uses
-a different CUDA version, and adjust the two PyTorch pins in
+a different CUDA version, and adjust the PyTorch pin in
 `requirements.txt` accordingly.
 
 Generating new contraction trees additionally requires Julia and
@@ -289,11 +291,13 @@ experiments are already included in `path/`.
 | `train_d7_fixed_pool_sampling.py` | Fixed-data experiments used to study training-data volume. |
 | `train_d7_online_sampling.py` | Online-sampling recovery from a perturbed known DEM. |
 | `train_d7r10_tied_fixed_pool.py` | Full-`r=10` temporal-tying validation with a fixed sample pool. |
+| `export_dmle_checkpoint_dem.py` | Export fitted probabilities from a full-likelihood checkpoint onto its base DEM. |
+| `export_patchdmle_checkpoint_dem.py` | Export a patchwise checkpoint and optionally extend its DEM to more rounds. |
 
 Run a lightweight source check with:
 
 ```bash
-python -m compileall -q src script nn_training
+python -m compileall -q src script
 ```
 
 ## Experimental data
@@ -330,18 +334,15 @@ Each command writes `results/willow_d7/<basis>/fitted.dem`.
 The [reproduction guide](experiments/willow_d7/README.md) includes the minimal
 environment, CPU checks, multi-GPU settings, reference priors and restart commands.
 
-### Correction to the previous d=7 quickstart
+### Reduced-instance example: fit at `r=4`, evaluate at `r=10`
 
-The previous quickstart pointed readers to an incorrect training instance for
-Fig. 3(c). It kept experimental detector layers 0, 1, 2, 9 and 10 while folding
-some DEM mechanisms from layer 8 onto layer 2. These operations assign different
-time correlations to the cropped shots and the short model. The stored
-`nn_training/dems/surface/d7_r10/aligned.dem` comes from that legacy X-basis
-fit. Attempts to reproduce the old experimental claim with that stored prior
-were unsuccessful. Use the full-round fit above and the basis-specific
-reference files under `experiments/willow_d7/`.
-
-### Legacy reduced-instance example
+The earlier quickstart demonstrated a reduced X-basis fit. It takes detector
+layers 0, 1, 2, 9 and 10 from the `r=10` records, fits a four-round DEM, and
+extends its fitted parameters to ten rounds for decoding. The [archived DEM
+from this example](experiments/willow_d7/legacy/X_r4_broadcast_r10.dem)
+contains that ten-round export. For the X and Z results in Fig. 3(c), we
+trained on the complete ten-round detector records using the
+[full-round fitting procedure](experiments/willow_d7/README.md).
 
 First point the repository to the extracted Willow dataset and verify the
 expected layout:
@@ -428,8 +429,4 @@ independent of parameter tying.
 
 The fixed-pool and online-sampling recovery experiments are implemented in
 `script/train_d7_fixed_pool_sampling.py` and
-`script/train_d7_online_sampling.py`. Neural-decoder commands and model settings
-are documented in `nn_training/README.md`.
-
-`nn_training/create_color_experimental_ca_dem.py` imports a correlation-analysis reference
-implementation from `src/ca_ler_compare_ref/`, which is not part of this repository.
+`script/train_d7_online_sampling.py`.

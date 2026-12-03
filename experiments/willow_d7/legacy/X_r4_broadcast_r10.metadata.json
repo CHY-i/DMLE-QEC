@@ -1,7 +1,7 @@
 {
   "checkpoint": "epoch 250 checkpoint (not included)",
   "round_root": "dataset/google_broadcast_source/d7_at_q6_7_bulk2/X/r04",
-  "output": "nn_training/dems/surface/d7_r10/aligned.dem",
+  "output": "experiments/willow_d7/legacy/X_r4_broadcast_r10.dem",
   "source_max_time": 4,
   "broadcast_time_layer": 10,
   "repeat_chunk": 1,
