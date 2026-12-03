@@ -116,7 +116,7 @@ def fit(args, output, record, ideal, full, template, groups, decoder_groups, ini
         if state["basis"] != args.basis or args.smoke:
             raise ValueError("Resume requires a full-epoch checkpoint for this basis")
         start = state["epoch"]
-        if not 0 <= start <= record["epoch"]:
+        if not 0 <= start <= record["reference_epoch"]:
             raise ValueError(f"Unexpected checkpoint epoch {start}")
         for model in models:
             with torch.no_grad():
@@ -126,7 +126,7 @@ def fit(args, output, record, ideal, full, template, groups, decoder_groups, ini
     elif checkpoint.exists():
         raise FileExistsError(f"{checkpoint} exists; use --resume or a fresh --output")
 
-    for epoch in range(start + 1, record["epoch"] + 1):
+    for epoch in range(start + 1, record["reference_epoch"] + 1):
         # Five H200 replicas used dynamic chunk assignment in the original runs.
         if args.microbatch is not None:
             micro = [args.microbatch] * len(devices)

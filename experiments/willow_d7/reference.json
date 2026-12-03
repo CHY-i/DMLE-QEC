@@ -1,6 +1,8 @@
 {
   "X": {
-    "epoch": 12,
+    "training_budget_epochs": 100,
+    "reference_epoch": 12,
+    "checkpoint_provenance": "Fixed from the saved candidates after Tesseract beam-10 evaluation on the 50,000 X/r10 calibration shots.",
     "mechanisms": 8137,
     "groups": 2809,
     "reference": "X.dem",
@@ -23,7 +25,9 @@
     }
   },
   "Z": {
-    "epoch": 4,
+    "training_budget_epochs": 100,
+    "reference_epoch": 4,
+    "checkpoint_provenance": "The broadcast provenance identifies the archived latest DEM. The training log records correlated-matching evaluations on Z/r10. A Tesseract-based checkpoint selection has not been verified.",
     "mechanisms": 8135,
     "groups": 2807,
     "reference": "Z.dem",

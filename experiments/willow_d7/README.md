@@ -49,6 +49,10 @@ separate long-round experimental records to estimate the per-round logical error
 
 ## Refit from experimental syndromes
 
+The historical jobs were configured for 100 epochs. The reproduction command
+replays the fit up to the checkpoint corresponding to each archived prior.
+The configuration records its provenance separately for X and Z.
+
 The reference runs used five H200 GPUs, float64, Adam with learning rate 0.03
 over the reported fit, and batches of 1,024. Each pass uses all 50,000 shots.
 The last optimizer update in each pass uses the remaining 848 shots.
