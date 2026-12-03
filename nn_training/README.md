@@ -3,6 +3,8 @@
 This directory contains the Transformer decoder used in the paper and the
 four DEM conditions compared in each code setting.
 
+For the experimental Willow d=7 DEM fitting workflow in Fig. 3(c), use the [full-round X/Z training guide](../experiments/willow_d7/README.md).
+
 ## Files
 
 | File | Purpose |

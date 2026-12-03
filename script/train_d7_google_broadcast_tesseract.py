@@ -21,7 +21,6 @@ import numpy as np
 import stim
 import torch
 from torch.utils.data import DataLoader, TensorDataset
-from tesseract_decoder import TesseractSinterDecoder, utils as tesseract_utils
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
@@ -179,6 +178,8 @@ def tesseract_ler(
     det_order_method_name: str,
     logger: TeeLogger | None = None,
 ):
+    from tesseract_decoder import TesseractSinterDecoder, utils as tesseract_utils
+
     det_order_method = getattr(tesseract_utils.DetOrder, det_order_method_name)
     if logger is not None:
         logger.write(

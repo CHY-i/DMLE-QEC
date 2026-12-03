@@ -240,6 +240,8 @@ distance-7 surface code into five overlapping distance-5 patches that share one 
 (`GroupTN` in `src/model.py`), evaluates each patch likelihood exactly, and updates the shared
 parameters from the patch gradients. Run all commands below from the repository root.
 
+For the experimental Willow DEMs in Fig. 3(c), start with [the full-round fit below](#fit-the-experimental-willow-d7-dems).
+
 ## Layout
 
 - `src/`: tensor-network likelihoods (`TensorNetwork`, and `GroupTN` for the patchwise objective), DEM utilities, and decoders.
@@ -278,10 +280,11 @@ experiments are already included in `path/`.
 | --- | --- |
 | `generate_d7_subsample_trees.py` | Export five patch equations and optimize their contraction trees. |
 | `run_tn.jl` | Julia/TreeSA helper called by the tree generator. |
-| `prepare_google_broadcast_source_round.py` | Construct the representative distance-7, `r=4` experimental instance. |
+| `train_willow_d7_dem.py` | Fit the Willow X/Z experimental DEMs on the full `r=10` detector records. |
+| `prepare_google_broadcast_source_round.py` | Construct the legacy reduced `r=4` instance. |
 | `train_d3_google_dmle.py` | Full-likelihood alignment for the distance-3 Sycamore data. |
 | `train_d7_google_subsample.py` | Shared Google-data loader and direct patchwise alignment routine. |
-| `train_d7_google_broadcast_tesseract.py` | Main distance-7 experimental alignment, broadcast, and Tesseract evaluation. |
+| `train_d7_google_broadcast_tesseract.py` | Legacy reduced-instance alignment, broadcast, and Tesseract evaluation. |
 | `train_d7_subsample.py` | Base simulated five-patch alignment routine. |
 | `train_d7_fixed_pool_sampling.py` | Fixed-data experiments used to study training-data volume. |
 | `train_d7_online_sampling.py` | Online-sampling recovery from a perturbed known DEM. |
@@ -308,11 +311,37 @@ The main scripts also recognize:
 - `PATCHDMLE_WILLOW_DATA`: root containing `d7_at_q6_7/X/r10`.
 - `PATCHDMLE_COLOR_DATA`: root containing the color-code `d3X` and `d5X` data.
 
-## Quickstart: Google distance-7 data
+## Fit the experimental Willow d=7 DEMs
 
-The reported scalable workflow starts from the Google distance-7, `r=10`
-experiment, retains a representative `r=4` instance for likelihood alignment,
-and broadcasts the optimized bulk parameters back to `r=10`.
+Fig. 3(c) uses separate X- and Z-basis priors fitted to 50,000 experimental
+shots per basis at `d7_at_q6_7`, `r=10`. The masked patchwise update contracts
+five overlapping distance-5 patches on the full detector records. Bulk error
+mechanisms related by a time translation share a parameter.
+
+From the repository root, set the dataset location and run the two fits.
+
+```bash
+export PATCHDMLE_WILLOW_DATA=/absolute/path/to/google_105Q_surface_code_d3_d5_d7
+python script/train_willow_d7_dem.py --basis X
+python script/train_willow_d7_dem.py --basis Z
+```
+
+Each command writes `results/willow_d7/<basis>/fitted.dem`.
+The [reproduction guide](experiments/willow_d7/README.md) includes the minimal
+environment, CPU checks, multi-GPU settings, reference priors and restart commands.
+
+### Correction to the previous d=7 quickstart
+
+The previous quickstart pointed readers to an incorrect training instance for
+Fig. 3(c). It kept experimental detector layers 0, 1, 2, 9 and 10 while folding
+some DEM mechanisms from layer 8 onto layer 2. These operations assign different
+time correlations to the cropped shots and the short model. The stored
+`nn_training/dems/surface/d7_r10/aligned.dem` comes from that legacy X-basis
+fit. Attempts to reproduce the old experimental claim with that stored prior
+were unsuccessful. Use the full-round fit above and the basis-specific
+reference files under `experiments/willow_d7/`.
+
+### Legacy reduced-instance example
 
 First point the repository to the extracted Willow dataset and verify the
 expected layout:
@@ -358,7 +387,9 @@ The five required contraction trees are already provided in
 `path/d7r4_googleX_subsample/`. No Julia installation is needed unless they are
 regenerated.
 
-The full-length `r=10` patchwise objective can also be optimized directly:
+### Alternative full-round experiment with independent parameters
+
+To fit independent probabilities on the full `r=10` graph, run
 
 ```bash
 python script/train_d7_google_subsample.py \
@@ -391,7 +422,7 @@ Thus, the three distance-7 configurations differ as follows:
 - **Tied full `r=10`:** optimize the same full-length objective while sharing
   parameters among time-translated bulk mechanisms.
 
-The current tied script performs this validation on a fixed synthetic sample
+The separate `train_d7r10_tied_fixed_pool.py` script performs this validation on a fixed synthetic sample
 pool; `fixed_pool` refers to reuse of that finite training dataset and is
 independent of parameter tying.
 

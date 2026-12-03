@@ -1,0 +1,52 @@
+{
+  "X": {
+    "training_budget_epochs": 100,
+    "reference_epoch": 12,
+    "checkpoint_provenance": "Fixed from the saved candidates after Tesseract beam-10 evaluation on the 50,000 X/r10 calibration shots.",
+    "mechanisms": 8137,
+    "groups": 2809,
+    "reference": "X.dem",
+    "reference_sha256": "c620c4012a3c4c9b19b3571c25c5deb392da1ce31edc9b87384d7400bc498f17",
+    "correlated_matching_wrong": 942,
+    "tree_dir": "path/d7r10_new",
+    "tree_sha256": {
+      "subsample_tree_0.json": "c84e688fab2b9e7b88facad6fbee624ba7087f2575462e46efc50f080dff46e3",
+      "subsample_tree_1.json": "8e249b376056112564ed88169e40435e9fc35d1b2e0e7691270a9c690e3be5c2",
+      "subsample_tree_2.json": "a07f633570a4e8b91c9272787b404ff3be0caaae016529f35d07f9927894eec7",
+      "subsample_tree_3.json": "377499945880d6329a366108effff048cf660ffedf4152604ee4ca89556a52a0",
+      "subsample_tree_4.json": "52182f2f17c3cd4a125d3e04c7559c28464c4daf0079c95a7dc913411d22ffbb"
+    },
+    "input_sha256": {
+      "detection_events.b8": "cc93bb4db704dc0fbb4abb67c776adf208403fe3d8d634a27d25d639ea915362",
+      "obs_flips_actual.b8": "2459a60fb9b303a9241d3aef49660aaf121b24a5d172b24db55665cf5fc2ee81",
+      "circuit_ideal.stim": "4a613e12cc042f31e582a769fdefd560aa0565ae6744df6905b1b63de4cb54d2",
+      "circuit_noisy_si1000.stim": "a2cd1edd3c3fd792fa503b3301d9c3fd004bdd8b5a515a3744790f44cc2169ee",
+      "decoding_results/correlated_matching_decoder_with_si1000_prior/error_model.dem": "993b21b1481cdae3cc19274d5e8eea4b6e0a59bdd51f6a76e501c12693bd9106"
+    }
+  },
+  "Z": {
+    "training_budget_epochs": 100,
+    "reference_epoch": 4,
+    "checkpoint_provenance": "The broadcast provenance identifies the archived latest DEM. The training log records correlated-matching evaluations on Z/r10. A Tesseract-based checkpoint selection has not been verified.",
+    "mechanisms": 8135,
+    "groups": 2807,
+    "reference": "Z.dem",
+    "reference_sha256": "f330a64998b7c8a69e27a89f3c1e7a22238317bd77fe91db15f8f86186842750",
+    "correlated_matching_wrong": 749,
+    "tree_dir": "path/d7r10_googleZ_subsample_rw5120_best",
+    "tree_sha256": {
+      "subsample_tree_0.json": "9eefc1a7a1a4c2761ff08dfac7f01638197f3b2032cad0179ed949dec37562e4",
+      "subsample_tree_1.json": "19d544ea5bd2134af3863e655df817c0f2a3bba0141d8a237ac52f8283962c71",
+      "subsample_tree_2.json": "d81d8af23c5955d4d07f6d167234ed057550478f926f749daa06ebdedd52d2f7",
+      "subsample_tree_3.json": "23e895f8df60f329b22d40d43583bb4533404c9c0f5d0c10752ec0a7187bf58b",
+      "subsample_tree_4.json": "ab94ccf36e24e511685991fbac14ff089fdeda88513e9f13a5079cbd42b83057"
+    },
+    "input_sha256": {
+      "detection_events.b8": "93cbe7d6fbad6d9667aeb910ace29d8283dc5e74d94401c824ae9bb76f2cbf48",
+      "obs_flips_actual.b8": "61f68c64bb62893d472ec712847f02826c236e3d944e2dcb56f95ec28bc1d461",
+      "circuit_ideal.stim": "83c3b6123651c13a2b9294b8539cccb26fc6f5eb0752f38de70e61e4a1d6e070",
+      "circuit_noisy_si1000.stim": "2fe76c64934437a32e35c95a41c4e1c3d46292c56132786ec6fff8cf77c37870",
+      "decoding_results/correlated_matching_decoder_with_si1000_prior/error_model.dem": "fef1cf019340bccf0d2f464440800ef7b7702e8e3967a3a2eaa59a4c1ed51543"
+    }
+  }
+}
