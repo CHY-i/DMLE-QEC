@@ -68,12 +68,6 @@ def build_tied_parameterization(full_dem: stim.DetectorErrorModel):
         bulk_layer=2,
     )
     source_dem = source_info["dem"]
-    if source_dem.num_errors != EXPECTED_SHARED_PARAMETERS:
-        raise ValueError(
-            f"Expected {EXPECTED_SHARED_PARAMETERS} shared parameters, "
-            f"got {source_dem.num_errors}."
-        )
-
     full_rows = _error_rows(full_dem)
     full_supports = [row[0] for row in full_rows]
     if len(set(full_supports)) != len(full_supports):
@@ -348,14 +342,16 @@ def train_data_parallel_batch(
         )
 
     master = models[0]
-    master_grad = master.priors_logits.grad
-    if master_grad is None:
-        raise RuntimeError("Primary data-parallel replica produced no gradient.")
-    for replica in models[1:]:
-        replica_grad = replica.priors_logits.grad
-        if replica_grad is None:
+    # With dynamic scheduling an idle replica legitimately has no gradient.
+    for replica, stats in zip(models, replica_stats):
+        if stats["samples"] and replica.priors_logits.grad is None:
             raise RuntimeError(f"Replica {replica.primary_dev} produced no gradient.")
-        master_grad.add_(replica_grad.to(master.primary_dev, non_blocking=True))
+    if master.priors_logits.grad is None:
+        master.priors_logits.grad = torch.zeros_like(master.priors_logits)
+    for replica in models[1:]:
+        grad = replica.priors_logits.grad
+        if grad is not None:
+            master.priors_logits.grad.add_(grad.to(master.primary_dev, non_blocking=True))
 
     optimizer.step()
     with torch.no_grad():

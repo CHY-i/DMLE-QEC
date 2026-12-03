@@ -19,7 +19,6 @@ from pathlib import Path
 import numpy as np
 import stim
 import torch
-from tesseract_decoder import TesseractSinterDecoder, utils as tesseract_utils
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
@@ -139,6 +138,8 @@ def tesseract_ler(
     logger: TeeLogger | None = None,
     label: str = "eval",
 ):
+    from tesseract_decoder import TesseractSinterDecoder, utils as tesseract_utils
+
     if logger is not None:
         logger.write(
             f"# Starting Tesseract Eval [{label}] "
