@@ -1,6 +1,6 @@
 # Python 3.11 is recommended.
 #
-# Install the pinned CUDA-enabled torch/torchvision wheels from the PyTorch
+# Install the pinned CUDA-enabled torch wheel from the PyTorch
 # CUDA 13.0 index before installing this file; see README.md.
 
 artensor @ git+https://github.com/Fanerst/artensor.git@566b48774bf00438d94b1cd0bd8bfa9481a75974
@@ -15,10 +15,9 @@ PyMatching==2.3.1
 scipy==1.17.0
 stim==1.15.0
 torch==2.9.1+cu130
-torchvision==0.24.1+cu130
 tqec==0.1.0
 
-# Additional packages used by the patchwise (distance-7) scripts and nn_training.
+# Additional packages for distance-7 patchwise estimation and evaluation.
 tqdm==4.67.1
 matplotlib==3.10.3
 pandas==2.3.1
